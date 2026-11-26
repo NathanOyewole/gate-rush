@@ -22,6 +22,14 @@ Build static site into `docs/` for GitHub Pages:
 
 GitHub Pages serves `docs/` on `main` at `https://nathanoyewole.github.io/gate-rush/`.
 
+## Seed Codes / Duels
+
+- Every run has a full 8-character hex seed code.
+- Paste a code on the menu and press **DUEL RUN** to replay the exact same course.
+- Sharing a score copies a `?seed=XXXXXXXX` link with the course baked in.
+- Duel runs keep the same seed on restart.
+- Leaderboard entries store the seed and can be filtered by it.
+
 ## Daily Challenge
 
 - Daily runs use one deterministic seed per UTC day.
@@ -37,6 +45,8 @@ GitHub Pages serves `docs/` on `main` at `https://nathanoyewole.github.io/gate-r
 - Open with the **LEADERBOARD** button on the menu, **BOARD** on game over, or `L`.
 - Qualifying runs can be saved with a tag up to 8 characters. Daily runs save to both daily and all-time boards when eligible.
 - The latest saved entry is highlighted.
+- Board rows show the seed used.
+- `FILTER BY SEED CODE` narrows the board to a specific course.
 - Scores stay local. There is no global server or fake data.
 - **COPY SCORE** copies a shareable score line to the clipboard.
 

@@ -1,5 +1,15 @@
 # Gate Rush — Changelog
 
+## 26 November 2026 — seed codes / duels
+
+- Added full 8-character hex seed codes for every run.
+- Added menu duel input and DUEL RUN button.
+- Added `?seed=XXXXXXXX` URL prefill and same-course share links.
+- Added duel mode HUD badge and seed line on game over.
+- Added seed field to leaderboard entries and a seed column in the board.
+- Added `FILTER BY SEED CODE` on the leaderboard.
+- Verified duel code replay produces identical courses; URL seed prefill works; filter finds and rejects seeds correctly.
+
 ## 26 November 2026 — daily challenge
 
 - Added deterministic daily run seeded from the UTC date.

@@ -47,6 +47,11 @@
             <button id="daily-play" class="primary daily" type="button">DAILY RUN</button>
           </div>
           <p id="daily-info" class="daily-info">DAILY · — · SEED —</p>
+          <div class="duel-row">
+            <input id="duel-code" maxlength="8" placeholder="SEED CODE" autocomplete="off" spellcheck="false" />
+            <button id="duel-play" class="secondary" type="button">DUEL RUN</button>
+          </div>
+          <p id="duel-info" class="small">Paste a full 8-char seed code to run the same course.</p>
           <button id="leaderboard-open" class="secondary" type="button">LEADERBOARD</button>
           <div class="controls">
             <span><b>mouse</b> steer</span>
@@ -74,6 +79,7 @@
             <div><span class="label">score</span><strong id="final-score">0</strong></div>
             <div><span class="label">best</span><strong id="final-best">0</strong></div>
           </div>
+          <p id="seed-line" class="daily-info">SEED —</p>
           <div id="save-panel" class="save-panel hidden">
             <label class="label" for="player-name">save your tag</label>
             <div class="save-row">
@@ -99,10 +105,11 @@
             <button id="tab-all" class="tab" type="button" role="tab">ALL-TIME</button>
           </div>
           <div id="board-date" class="small"></div>
+          <input id="board-filter" class="board-filter" maxlength="8" placeholder="FILTER BY SEED CODE" autocomplete="off" spellcheck="false" />
           <div id="board-empty" class="state">No scores saved yet. Finish a run to claim rank 01.</div>
           <div id="board-table" class="table-wrap hidden">
             <table>
-              <thead><tr><th>#</th><th>tag</th><th>score</th><th>combo</th><th>date</th></tr></thead>
+              <thead><tr><th>#</th><th>tag</th><th>score</th><th>combo</th><th>seed</th><th>date</th></tr></thead>
               <tbody id="board-body"></tbody>
             </table>
           </div>

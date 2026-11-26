@@ -17,7 +17,11 @@ const ui = {
   play: document.querySelector('#play'),
   dailyPlay: document.querySelector('#daily-play'),
   dailyInfo: document.querySelector('#daily-info'),
+  duelCode: document.querySelector('#duel-code'),
+  duelPlay: document.querySelector('#duel-play'),
+  duelInfo: document.querySelector('#duel-info'),
   modeBadge: document.querySelector('#mode-badge'),
+  seedLine: document.querySelector('#seed-line'),
   again: document.querySelector('#again'),
   resume: document.querySelector('#resume'),
   sound: document.querySelector('#sound'),
@@ -30,6 +34,7 @@ const ui = {
   boardTable: document.querySelector('#board-table'),
   boardBody: document.querySelector('#board-body'),
   boardDate: document.querySelector('#board-date'),
+  boardFilter: document.querySelector('#board-filter'),
   tabDaily: document.querySelector('#tab-daily'),
   tabAll: document.querySelector('#tab-all'),
   savePanel: document.querySelector('#save-panel'),
@@ -70,7 +75,9 @@ const state = {
   dailyDate: new Date().toISOString().slice(0, 10),
   dailySeed: 0,
   seed: 0,
+  duelSeed: null,
   boardTab: 'daily',
+  boardFilter: '',
 };
 
 const pointer = { active: false, x: 0, y: 0 };
@@ -115,7 +122,19 @@ function randomSeed() {
 }
 
 function seedCode(seed = state.seed) {
-  return (seed >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 6);
+  return (seed >>> 0).toString(16).toUpperCase().padStart(8, '0');
+}
+
+function parseSeedCode(value) {
+  const cleaned = String(value || '').trim().replace(/^0X/i, '').replace(/[^0-9a-fA-F]/g, '');
+  if (!/^[0-9a-fA-F]{1,8}$/.test(cleaned)) return null;
+  return parseInt(cleaned, 16) >>> 0;
+}
+
+function duelUrl(seed = state.seed) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('seed', seedCode(seed));
+  return url.toString();
 }
 
 function dailyKey(date = state.dailyDate) {
@@ -153,6 +172,7 @@ function loadLeaderboard(key = LEADERBOARD_KEY) {
         date: String(entry.date || ''),
         imported: Boolean(entry.imported),
         mode: String(entry.mode || (key.startsWith(DAILY_KEY_PREFIX) ? 'daily' : 'classic')),
+        seed: String(entry.seed || ''),
       }))
       .sort((a, b) => b.score - a.score || String(a.date).localeCompare(String(b.date)))
       .slice(0, LEADERBOARD_LIMIT);
@@ -185,7 +205,7 @@ function qualifiedScore(score, key = LEADERBOARD_KEY) {
   return board.length < LEADERBOARD_LIMIT || value > board[board.length - 1].score;
 }
 
-function addLeaderboardEntry(name, score, combo, key = LEADERBOARD_KEY) {
+function addLeaderboardEntry(name, score, combo, key = LEADERBOARD_KEY, seed = state.seed) {
   const entry = {
     id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: sanitizeTag(name),
@@ -194,6 +214,7 @@ function addLeaderboardEntry(name, score, combo, key = LEADERBOARD_KEY) {
     date: new Date().toISOString(),
     imported: false,
     mode: key.startsWith(DAILY_KEY_PREFIX) ? 'daily' : 'classic',
+    seed: seedCode(seed),
   };
   const entries = [...loadLeaderboard(key), entry]
     .sort((a, b) => b.score - a.score || a.date.localeCompare(b.date))
@@ -231,15 +252,21 @@ function currentBoardKey() {
 }
 
 function renderLeaderboard() {
-  const entries = loadLeaderboard(currentBoardKey());
+  const allEntries = loadLeaderboard(currentBoardKey());
+  const filter = state.boardFilter.trim().toUpperCase();
+  const entries = filter ? allEntries.filter((entry) => entry.seed.toUpperCase().includes(filter)) : allEntries;
+  ui.boardFilter.value = state.boardFilter;
   ui.tabDaily.classList.toggle('active', state.boardTab === 'daily');
   ui.tabAll.classList.toggle('active', state.boardTab === 'all');
   ui.boardDate.textContent = state.boardTab === 'daily'
     ? `${state.dailyDate} · seed ${seedCode(state.dailySeed)} · same course for everyone`
     : 'Classic runs · random courses';
   setOverlay(ui.boardEmpty, entries.length === 0);
+  ui.boardEmpty.textContent = filter
+    ? `No scores found for seed ${state.boardFilter.toUpperCase()}.`
+    : 'No scores saved yet. Finish a run to claim rank 01.';
   ui.boardTable.classList.toggle('hidden', entries.length === 0);
-  ui.boardClear.disabled = entries.length === 0;
+  ui.boardClear.disabled = allEntries.length === 0;
   ui.boardBody.replaceChildren();
   for (let index = 0; index < LEADERBOARD_LIMIT; index += 1) {
     const entry = entries[index];
@@ -251,7 +278,7 @@ function renderLeaderboard() {
 
     if (!entry) {
       row.classList.add('empty');
-      for (const value of ['---', '------', '—', '—']) {
+      for (const value of ['---', '------', '—', '—', '—', '—']) {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.append(cell);
@@ -272,6 +299,7 @@ function renderLeaderboard() {
     const values = [
       String(entry.score).padStart(6, '0'),
       entry.combo > 0 ? `x${entry.combo}` : '—',
+      entry.seed || '—',
       entry.imported ? 'imported' : new Date(entry.date).toISOString().slice(0, 10),
     ];
     row.append(nameCell);
@@ -298,11 +326,31 @@ function updateDailyInfo() {
   ui.dailyInfo.textContent = `DAILY · ${state.dailyDate} · SEED ${seedCode(state.dailySeed)}`;
 }
 
+function updateDuelInfo() {
+  ui.duelInfo.textContent = state.duelSeed === null
+    ? 'Paste a full 8-char seed code to run the same course.'
+    : `Duel seed ${seedCode(state.duelSeed)} loaded. Same course, same chaos.`;
+}
+
+function startDuelFromInput() {
+  const parsed = parseSeedCode(ui.duelCode.value);
+  if (parsed === null) {
+    ui.duelInfo.textContent = 'Invalid code. Use hex characters only.';
+    return;
+  }
+  state.duelSeed = parsed;
+  ui.duelCode.value = seedCode(parsed);
+  updateDuelInfo();
+  startGame('duel', parsed);
+}
+
 async function shareScore() {
   const mode = state.runMode === 'daily'
     ? `daily ${state.dailyDate} seed ${seedCode(state.dailySeed)}`
-    : 'classic';
-  const text = `I scored ${Math.round(state.score)} in Gate Rush (${mode}). Can you beat it? ${window.location.href}`;
+    : state.runMode === 'duel'
+      ? `duel seed ${seedCode(state.seed)}`
+      : `classic seed ${seedCode(state.seed)}`;
+  const text = `I scored ${Math.round(state.score)} in Gate Rush (${mode}). Same course here: ${duelUrl(state.seed)}`;
   try {
     await navigator.clipboard.writeText(text);
     ui.shareScore.textContent = 'COPIED';
@@ -323,7 +371,7 @@ function saveCurrentScore() {
   let allEntry = null;
   let dailyEntry = null;
   for (const key of keys) {
-    const entry = addLeaderboardEntry(name, state.score, state.combo, key);
+    const entry = addLeaderboardEntry(name, state.score, state.combo, key, state.seed);
     if (key === LEADERBOARD_KEY) allEntry = entry;
     else dailyEntry = entry;
   }
@@ -523,8 +571,12 @@ function updateHUD() {
   ui.score.textContent = String(Math.round(state.score)).padStart(6, '0');
   ui.combo.textContent = `x${multiplier()}`;
   ui.best.textContent = String(Math.round(state.best)).padStart(6, '0');
-  ui.modeBadge.textContent = state.runMode === 'daily' ? `DAILY ${seedCode(state.dailySeed)}` : 'CLASSIC';
-  ui.modeBadge.classList.toggle('daily', state.runMode === 'daily');
+  ui.modeBadge.textContent = state.runMode === 'daily'
+    ? `DAILY ${seedCode(state.dailySeed)}`
+    : state.runMode === 'duel'
+      ? `DUEL ${seedCode(state.seed)}`
+      : `CLASSIC ${seedCode(state.seed)}`;
+  ui.modeBadge.classList.toggle('daily', state.runMode !== 'classic');
   for (let i = 0; i < ui.shields.length; i += 1) {
     ui.shields[i].classList.toggle('on', i < state.shield);
   }
@@ -543,11 +595,15 @@ function setOverlay(element, visible) {
   element.setAttribute('aria-hidden', String(!visible));
 }
 
-function startGame(mode = state.runMode) {
+function startGame(mode = state.runMode, seedOverride = null) {
   ensureAudio();
   state.mode = 'playing';
-  state.runMode = mode === 'daily' ? 'daily' : 'classic';
-  state.seed = state.runMode === 'daily' ? state.dailySeed : randomSeed();
+  state.runMode = mode === 'daily' ? 'daily' : mode === 'duel' ? 'duel' : 'classic';
+  state.seed = state.runMode === 'daily'
+    ? state.dailySeed
+    : state.runMode === 'duel' && seedOverride !== null
+      ? (seedOverride >>> 0)
+      : randomSeed();
   rng = mulberry32(state.seed);
   state.score = 0;
   state.combo = 0;
@@ -600,7 +656,10 @@ function gameOver() {
   ui.finalBest.textContent = String(Math.round(state.best));
   ui.resultLabel.textContent = state.runMode === 'daily'
     ? (isBest ? 'daily personal best' : 'daily run complete')
-    : (isBest ? 'new personal best' : 'run complete');
+    : state.runMode === 'duel'
+      ? (isBest ? 'duel personal best' : 'duel run complete')
+      : (isBest ? 'new personal best' : 'run complete');
+  ui.seedLine.textContent = `${state.runMode.toUpperCase()} · SEED ${seedCode(state.seed)}`;
   const canSave = (
     qualifiedScore(state.score, LEADERBOARD_KEY)
     || (state.runMode === 'daily' && qualifiedScore(state.score, dailyKey()))
@@ -884,7 +943,8 @@ function toggleSound() {
 
 ui.play.addEventListener('click', () => startGame('classic'));
 ui.dailyPlay.addEventListener('click', () => startGame('daily'));
-ui.again.addEventListener('click', () => startGame(state.runMode));
+ui.duelPlay.addEventListener('click', startDuelFromInput);
+ui.again.addEventListener('click', () => startGame(state.runMode, state.runMode === 'duel' ? state.duelSeed : null));
 ui.resume.addEventListener('click', togglePause);
 ui.sound.addEventListener('click', toggleSound);
 ui.boardOpen.addEventListener('click', () => openLeaderboard(state.runMode === 'daily' ? 'daily' : state.boardTab));
@@ -895,6 +955,17 @@ ui.boardClose.addEventListener('click', closeLeaderboard);
 ui.boardClear.addEventListener('click', clearLeaderboard);
 ui.saveButton.addEventListener('click', saveCurrentScore);
 ui.shareScore.addEventListener('click', shareScore);
+ui.boardFilter.addEventListener('input', () => {
+  state.boardFilter = ui.boardFilter.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 8);
+  ui.boardFilter.value = state.boardFilter;
+  renderLeaderboard();
+});
+ui.duelCode.addEventListener('keydown', (event) => {
+  if (event.code === 'Enter') {
+    event.preventDefault();
+    startDuelFromInput();
+  }
+});
 ui.saveName.addEventListener('keydown', (event) => {
   if (event.code === 'Enter') {
     event.preventDefault();
@@ -915,8 +986,12 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyL' && state.mode !== 'playing') openLeaderboard();
   if (event.code === 'KeyP') togglePause();
   if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'menu') startGame('classic');
-  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') startGame(state.runMode);
-  if (event.code === 'KeyR' && state.mode !== 'menu') startGame(state.runMode);
+  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') {
+    startGame(state.runMode, state.runMode === 'duel' ? state.duelSeed : null);
+  }
+  if (event.code === 'KeyR' && state.mode !== 'menu') {
+    startGame(state.runMode, state.runMode === 'duel' ? state.duelSeed : null);
+  }
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => {
@@ -945,8 +1020,15 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
+const urlSeed = parseSeedCode(new URLSearchParams(window.location.search).get('seed'));
+if (urlSeed !== null) {
+  state.duelSeed = urlSeed;
+  ui.duelCode.value = seedCode(urlSeed);
+}
+
 updateHUD();
 updateDailyInfo();
+updateDuelInfo();
 
 function manualStep(dt = 1 / 60) {
   update(Math.min(0.05, Math.max(0, dt)));
@@ -956,5 +1038,5 @@ function manualStep(dt = 1 / 60) {
 window.__gateRush = {
   state, objects, ship, tick, gameOver, startGame, manualStep,
   loadLeaderboard, addLeaderboardEntry, saveLeaderboard, renderLeaderboard,
-  seedFromString, dailyKey, seedCode,
+  seedFromString, dailyKey, seedCode, parseSeedCode, duelUrl,
 };
