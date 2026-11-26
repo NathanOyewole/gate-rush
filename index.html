@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#05070d" />
+    <meta name="description" content="Gate Rush — a fast neon browser arcade game." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Gate Rush</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game" aria-label="Gate Rush game canvas"></canvas>
+      <div id="flash" aria-hidden="true"></div>
+
+      <header class="hud" aria-live="polite">
+        <div class="hud-left">
+          <div class="hud-block">
+            <span class="label">score</span>
+            <strong id="score">000000</strong>
+          </div>
+          <div class="hud-block">
+            <span class="label">combo</span>
+            <strong id="combo">x1</strong>
+          </div>
+          <div class="hud-block hud-desktop">
+            <span class="label">best</span>
+            <strong id="best">000000</strong>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="shields" id="shields" aria-label="shields remaining">
+            <span class="shield on"></span><span class="shield on"></span><span class="shield on"></span>
+          </div>
+          <button id="sound" class="icon-button" type="button" aria-label="Toggle sound">SND ON</button>
+        </div>
+      </header>
+
+      <section id="menu" class="overlay">
+        <div class="panel">
+          <p class="eyebrow">neon arcade / 01</p>
+          <h1>GATE<br />RUSH</h1>
+          <p class="tagline">Fly through the gates. Chain the combo. Don't get clipped.</p>
+          <button id="play" class="primary" type="button">PLAY</button>
+          <div class="controls">
+            <span><b>mouse</b> steer</span>
+            <span><b>WASD / arrows</b> steer</span>
+            <span><b>P</b> pause</span>
+            <span><b>M</b> mute</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="pause" class="overlay hidden" aria-hidden="true">
+        <div class="panel compact">
+          <p class="eyebrow">paused</p>
+          <h2>PAUSED</h2>
+          <button id="resume" class="primary" type="button">RESUME</button>
+          <p class="small">Press P to continue</p>
+        </div>
+      </section>
+
+      <section id="gameover" class="overlay hidden" aria-hidden="true">
+        <div class="panel">
+          <p class="eyebrow" id="result-label">run complete</p>
+          <h2>GAME OVER</h2>
+          <div class="result">
+            <div><span class="label">score</span><strong id="final-score">0</strong></div>
+            <div><span class="label">best</span><strong id="final-best">0</strong></div>
+          </div>
+          <button id="again" class="primary" type="button">PLAY AGAIN</button>
+          <p class="small">Press R or Enter to restart</p>
+        </div>
+      </section>
+
+      <p class="hint">move: mouse / touch / WASD &nbsp;·&nbsp; P pause &nbsp;·&nbsp; M sound</p>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

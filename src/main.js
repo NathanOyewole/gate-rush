@@ -1,0 +1,621 @@
+import * as THREE from 'three';
+import './style.css';
+
+const canvas = document.querySelector('#game');
+const ui = {
+  score: document.querySelector('#score'),
+  combo: document.querySelector('#combo'),
+  best: document.querySelector('#best'),
+  shields: Array.from(document.querySelectorAll('.shield')),
+  flash: document.querySelector('#flash'),
+  menu: document.querySelector('#menu'),
+  pause: document.querySelector('#pause'),
+  gameover: document.querySelector('#gameover'),
+  finalScore: document.querySelector('#final-score'),
+  finalBest: document.querySelector('#final-best'),
+  resultLabel: document.querySelector('#result-label'),
+  play: document.querySelector('#play'),
+  again: document.querySelector('#again'),
+  resume: document.querySelector('#resume'),
+  sound: document.querySelector('#sound'),
+};
+
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const colors = {
+  cyan: 0x4cc9f0,
+  lime: 0xb8ff5c,
+  magenta: 0xff4fd8,
+  red: 0xff5470,
+  dim: 0x1e2b3d,
+};
+
+const state = {
+  mode: 'menu',
+  score: 0,
+  best: safeBest(),
+  combo: 0,
+  shield: 3,
+  elapsed: 0,
+  speed: 16,
+  gateTimer: 0.6,
+  gemTimer: 1.0,
+  blockerTimer: 3.2,
+  shake: 0,
+  flash: 0,
+  muted: false,
+  lastGateX: null,
+};
+
+const pointer = { active: false, x: 0, y: 0 };
+const keys = new Set();
+let audioCtx = null;
+
+function safeBest() {
+  try {
+    return Number(localStorage.getItem('gate-rush-best') || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest(value) {
+  try {
+    localStorage.setItem('gate-rush-best', String(value));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070d);
+scene.fog = new THREE.FogExp2(0x05070d, 0.018);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 140);
+const cameraBase = new THREE.Vector3(0, 1.7, 8);
+camera.position.copy(cameraBase);
+camera.lookAt(0, 0, -14);
+
+// Starfield
+const STAR_COUNT = 700;
+const starPositions = new Float32Array(STAR_COUNT * 3);
+for (let i = 0; i < STAR_COUNT; i += 1) {
+  starPositions[i * 3] = (Math.random() - 0.5) * 34;
+  starPositions[i * 3 + 1] = (Math.random() - 0.5) * 20;
+  starPositions[i * 3 + 2] = -Math.random() * 90 + 8;
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+  color: 0x7fb8d6, size: 0.07, transparent: true, opacity: 0.72, sizeAttenuation: true,
+}));
+scene.add(stars);
+
+// Ship
+const ship = new THREE.Group();
+const shipMaterial = new THREE.MeshBasicMaterial({ color: colors.cyan });
+const shipBody = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.25, 4), shipMaterial);
+shipBody.rotation.x = -Math.PI / 2;
+shipBody.rotation.z = Math.PI / 4;
+const wingGeo = new THREE.BoxGeometry(1.05, 0.07, 0.28);
+const wingLeft = new THREE.Mesh(wingGeo, new THREE.MeshBasicMaterial({ color: colors.lime }));
+wingLeft.position.set(-0.52, -0.05, 0.16);
+wingLeft.rotation.z = -0.18;
+const wingRight = wingLeft.clone();
+wingRight.position.x = 0.52;
+wingRight.rotation.z = 0.18;
+const engine = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.32), new THREE.MeshBasicMaterial({ color: colors.magenta }));
+engine.position.set(0, 0, 0.62);
+ship.add(shipBody, wingLeft, wingRight, engine);
+scene.add(ship);
+
+// Shared geometries and materials
+const gateOuterGeo = new THREE.TorusGeometry(1.62, 0.09, 8, 36);
+const gateInnerGeo = new THREE.TorusGeometry(1.42, 0.025, 6, 36);
+const gateMat = new THREE.MeshBasicMaterial({ color: colors.cyan });
+const gateInnerMat = new THREE.MeshBasicMaterial({ color: colors.dim });
+const gemGeo = new THREE.OctahedronGeometry(0.38, 0);
+const gemMat = new THREE.MeshBasicMaterial({ color: colors.lime });
+const blockerGeo = new THREE.BoxGeometry(0.86, 0.86, 0.86);
+const blockerMat = new THREE.MeshBasicMaterial({ color: colors.red });
+const particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+const particleMats = {
+  cyan: new THREE.MeshBasicMaterial({ color: colors.cyan }),
+  lime: new THREE.MeshBasicMaterial({ color: colors.lime }),
+  magenta: new THREE.MeshBasicMaterial({ color: colors.magenta }),
+  red: new THREE.MeshBasicMaterial({ color: colors.red }),
+};
+
+const objects = [];
+const particles = [];
+
+function createObject(kind) {
+  let mesh;
+  if (kind === 'gate') {
+    mesh = new THREE.Group();
+    mesh.add(new THREE.Mesh(gateOuterGeo, gateMat));
+    mesh.add(new THREE.Mesh(gateInnerGeo, gateInnerMat));
+  } else if (kind === 'gem') {
+    mesh = new THREE.Mesh(gemGeo, gemMat);
+  } else {
+    mesh = new THREE.Mesh(blockerGeo, blockerMat);
+  }
+  mesh.visible = false;
+  scene.add(mesh);
+  return { kind, mesh, active: false, scored: false, phase: Math.random() * Math.PI * 2 };
+}
+
+function acquire(kind) {
+  let item = objects.find((entry) => !entry.active && entry.kind === kind);
+  if (!item) {
+    item = createObject(kind);
+    objects.push(item);
+  }
+  item.active = true;
+  item.scored = false;
+  item.mesh.visible = true;
+  return item;
+}
+
+function release(item) {
+  item.active = false;
+  item.mesh.visible = false;
+}
+
+function acquireParticle() {
+  if (particles.length >= (reduceMotion ? 40 : 140)) return null;
+  let particle = particles.find((entry) => !entry.active);
+  if (!particle) {
+    const mesh = new THREE.Mesh(particleGeo, particleMats.cyan);
+    mesh.visible = false;
+    scene.add(mesh);
+    particle = { mesh, active: false, life: 0, maxLife: 1, vel: new THREE.Vector3() };
+    particles.push(particle);
+  }
+  particle.active = true;
+  particle.mesh.visible = true;
+  return particle;
+}
+
+function burst(x, y, z, colorName, amount = 12) {
+  const count = reduceMotion ? Math.ceil(amount / 3) : amount;
+  for (let i = 0; i < count; i += 1) {
+    const particle = acquireParticle();
+    if (!particle) return;
+    particle.mesh.material = particleMats[colorName];
+    particle.mesh.position.set(x, y, z);
+    particle.mesh.scale.setScalar(1);
+    particle.vel.set(
+      (Math.random() - 0.5) * 5.5,
+      (Math.random() - 0.5) * 5.5,
+      (Math.random() - 0.2) * 4.5,
+    );
+    particle.maxLife = 0.45 + Math.random() * 0.45;
+    particle.life = particle.maxLife;
+  }
+}
+
+function ensureAudio() {
+  try {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) audioCtx = new AudioContextClass();
+  } catch {
+    audioCtx = null;
+  }
+}
+
+function beep(frequency, duration = 0.08, type = 'triangle', volume = 0.04) {
+  if (state.muted || !audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
+    const oscillator = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, now);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    oscillator.connect(gain).connect(audioCtx.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  } catch {
+    /* audio is optional */
+  }
+}
+
+function multiplier() {
+  return Math.min(8, 1 + Math.floor(state.combo / 5));
+}
+
+function updateHUD() {
+  ui.score.textContent = String(Math.round(state.score)).padStart(6, '0');
+  ui.combo.textContent = `x${multiplier()}`;
+  ui.best.textContent = String(Math.round(state.best)).padStart(6, '0');
+  for (let i = 0; i < ui.shields.length; i += 1) {
+    ui.shields[i].classList.toggle('on', i < state.shield);
+  }
+}
+
+function flashScreen(colorName, amount) {
+  const hex = {
+    cyan: '#4cc9f0', lime: '#b8ff5c', magenta: '#ff4fd8', red: '#ff5470',
+  }[colorName] || '#4cc9f0';
+  ui.flash.style.background = hex;
+  state.flash = Math.max(state.flash, amount);
+}
+
+function setOverlay(element, visible) {
+  element.classList.toggle('hidden', !visible);
+  element.setAttribute('aria-hidden', String(!visible));
+}
+
+function startGame() {
+  ensureAudio();
+  state.mode = 'playing';
+  state.score = 0;
+  state.combo = 0;
+  state.shield = 3;
+  state.elapsed = 0;
+  state.speed = 16;
+  state.gateTimer = 0.6;
+  state.gemTimer = 1.1;
+  state.blockerTimer = 3.4;
+  state.shake = 0;
+  state.flash = 0;
+  state.lastGateX = null;
+  ship.position.set(0, 0, 0);
+  pointer.active = false;
+  for (const item of objects) release(item);
+  for (const particle of particles) {
+    particle.active = false;
+    particle.mesh.visible = false;
+  }
+  setOverlay(ui.menu, false);
+  setOverlay(ui.gameover, false);
+  setOverlay(ui.pause, false);
+  updateHUD();
+  beep(520, 0.12, 'square', 0.035);
+}
+
+function togglePause() {
+  if (state.mode === 'playing') {
+    state.mode = 'paused';
+    setOverlay(ui.pause, true);
+    beep(220, 0.08, 'square', 0.025);
+  } else if (state.mode === 'paused') {
+    state.mode = 'playing';
+    setOverlay(ui.pause, false);
+    beep(440, 0.08, 'square', 0.025);
+  }
+}
+
+function gameOver() {
+  if (state.mode === 'over') return;
+  state.mode = 'over';
+  const isBest = state.score > state.best;
+  if (isBest) {
+    state.best = Math.round(state.score);
+    saveBest(state.best);
+  }
+  ui.finalScore.textContent = String(Math.round(state.score));
+  ui.finalBest.textContent = String(Math.round(state.best));
+  ui.resultLabel.textContent = isBest ? 'new personal best' : 'run complete';
+  setOverlay(ui.gameover, true);
+  flashScreen('magenta', 0.35);
+  burst(ship.position.x, ship.position.y, 0, 'magenta', 26);
+  beep(110, 0.35, 'sawtooth', 0.045);
+}
+
+function gatePass(item, perfect) {
+  const base = perfect ? 150 : 100;
+  state.score += Math.round(base * multiplier());
+  state.combo += 1;
+  flashScreen(perfect ? 'lime' : 'cyan', perfect ? 0.2 : 0.13);
+  burst(item.mesh.position.x, item.mesh.position.y, 0, perfect ? 'lime' : 'cyan', perfect ? 18 : 10);
+  beep(perfect ? 880 : 660, 0.08, 'square', 0.035);
+  updateHUD();
+}
+
+function graze(item) {
+  state.score += Math.round(50 * multiplier());
+  flashScreen('magenta', 0.1);
+  burst(item.mesh.position.x, item.mesh.position.y, 0, 'magenta', 7);
+  beep(520, 0.06, 'triangle', 0.03);
+  updateHUD();
+}
+
+function fail(reason, item) {
+  state.shield -= 1;
+  state.combo = 0;
+  state.shake = reduceMotion ? 0 : 0.35;
+  flashScreen('red', 0.28);
+  burst(item ? item.mesh.position.x : ship.position.x, item ? item.mesh.position.y : ship.position.y, 0, 'red', 16);
+  beep(140, 0.16, 'sawtooth', 0.05);
+  updateHUD();
+  if (state.shield <= 0) gameOver();
+  else if (reason === 'collision') item && release(item);
+}
+
+function collectGem(item) {
+  state.score += Math.round(50 * multiplier());
+  state.combo += 1;
+  burst(item.mesh.position.x, item.mesh.position.y, 0, 'lime', 12);
+  beep(1040, 0.07, 'sine', 0.035);
+  updateHUD();
+}
+
+function evaluate(item) {
+  item.scored = true;
+  const dx = item.mesh.position.x - ship.position.x;
+  const dy = item.mesh.position.y - ship.position.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (item.kind === 'gate') {
+    if (distance < 1.45) gatePass(item, true);
+    else if (distance < 2.15) gatePass(item, false);
+    else if (distance < 2.8) graze(item);
+    else fail('gate', item);
+  } else if (item.kind === 'gem') {
+    if (distance < 0.85) {
+      collectGem(item);
+      release(item);
+    }
+  } else if (item.kind === 'blocker') {
+    if (distance < 0.95) fail('collision', item);
+  }
+}
+
+function spawnGate() {
+  const item = acquire('gate');
+  let x = (Math.floor(Math.random() * 5) - 2) * 1.9;
+  if (x === state.lastGateX) x += Math.random() < 0.5 ? -1.1 : 1.1;
+  x = THREE.MathUtils.clamp(x, -4.6, 4.6);
+  state.lastGateX = x;
+  const y = (Math.floor(Math.random() * 3) - 1) * 1.35;
+  item.mesh.position.set(x, y, -58);
+  item.mesh.scale.setScalar(1);
+}
+
+function spawnGem() {
+  const item = acquire('gem');
+  item.mesh.position.set(
+    (Math.random() - 0.5) * 9.2,
+    (Math.random() - 0.5) * 5.0,
+    -58,
+  );
+}
+
+function spawnBlocker() {
+  const item = acquire('blocker');
+  item.mesh.position.set(
+    (Math.random() - 0.5) * 9.2,
+    (Math.random() - 0.5) * 5.0,
+    -58,
+  );
+}
+
+function updatePlayer(dt) {
+  const oldX = ship.position.x;
+  const oldY = ship.position.y;
+  let dx = 0;
+  let dy = 0;
+  if (keys.has('ArrowLeft') || keys.has('KeyA')) dx -= 1;
+  if (keys.has('ArrowRight') || keys.has('KeyD')) dx += 1;
+  if (keys.has('ArrowUp') || keys.has('KeyW')) dy += 1;
+  if (keys.has('ArrowDown') || keys.has('KeyS')) dy -= 1;
+
+  if (dx || dy) {
+    pointer.active = false;
+    const length = Math.hypot(dx, dy) || 1;
+    ship.position.x += (dx / length) * 9.5 * dt;
+    ship.position.y += (dy / length) * 7.2 * dt;
+  } else if (pointer.active) {
+    const smoothing = 1 - Math.exp(-9 * dt);
+    ship.position.x += (pointer.x - ship.position.x) * smoothing;
+    ship.position.y += (pointer.y - ship.position.y) * smoothing;
+  }
+
+  ship.position.x = THREE.MathUtils.clamp(ship.position.x, -5.4, 5.4);
+  ship.position.y = THREE.MathUtils.clamp(ship.position.y, -3.1, 3.1);
+
+  const vx = (ship.position.x - oldX) / Math.max(dt, 0.001);
+  const vy = (ship.position.y - oldY) / Math.max(dt, 0.001);
+  ship.rotation.z = THREE.MathUtils.lerp(ship.rotation.z, -vx * 0.045, 1 - Math.exp(-10 * dt));
+  ship.rotation.x = THREE.MathUtils.lerp(ship.rotation.x, vy * 0.035, 1 - Math.exp(-10 * dt));
+}
+
+function updateStars(dt, speed) {
+  const array = starGeo.attributes.position.array;
+  for (let i = 0; i < STAR_COUNT; i += 1) {
+    const index = i * 3 + 2;
+    array[index] += speed * 0.32 * dt;
+    if (array[index] > 8) {
+      array[index] = -82;
+      array[index - 2] = (Math.random() - 0.5) * 34;
+      array[index - 1] = (Math.random() - 0.5) * 20;
+    }
+  }
+  starGeo.attributes.position.needsUpdate = true;
+}
+
+function updateObjects(dt) {
+  for (let i = objects.length - 1; i >= 0; i -= 1) {
+    const item = objects[i];
+    if (!item.active) continue;
+    item.mesh.position.z += state.speed * dt;
+    if (item.kind === 'gate') {
+      const pulse = 1 + Math.sin(state.elapsed * 5 + item.phase) * 0.025;
+      item.mesh.scale.setScalar(pulse);
+      item.mesh.rotation.z += dt * 0.3;
+    } else {
+      item.mesh.rotation.x += dt * 1.7;
+      item.mesh.rotation.y += dt * 1.3;
+    }
+    if (!item.scored && item.mesh.position.z >= 0) evaluate(item);
+    if (item.mesh.position.z > 5) release(item);
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i -= 1) {
+    const particle = particles[i];
+    if (!particle.active) continue;
+    particle.life -= dt;
+    if (particle.life <= 0) {
+      particle.active = false;
+      particle.mesh.visible = false;
+      continue;
+    }
+    particle.mesh.position.addScaledVector(particle.vel, dt);
+    const scale = Math.max(0.05, particle.life / particle.maxLife);
+    particle.mesh.scale.setScalar(scale);
+  }
+}
+
+function updateCamera(dt) {
+  if (state.shake > 0) {
+    state.shake = Math.max(0, state.shake - dt * 1.8);
+    const amount = state.shake;
+    camera.position.set(
+      cameraBase.x + (Math.random() - 0.5) * amount,
+      cameraBase.y + (Math.random() - 0.5) * amount,
+      cameraBase.z,
+    );
+  } else {
+    camera.position.lerp(cameraBase, 1 - Math.exp(-8 * dt));
+  }
+  camera.lookAt(0, 0, -14);
+}
+
+function update(dt) {
+  state.elapsed += dt;
+  state.speed = 16 + Math.min(14, state.elapsed * 0.22) + Math.min(6, state.score / 320);
+
+  updatePlayer(dt);
+  updateStars(dt, state.speed);
+  updateObjects(dt);
+  updateParticles(dt);
+  updateCamera(dt);
+
+  state.gateTimer -= dt;
+  state.gemTimer -= dt;
+  state.blockerTimer -= dt;
+  if (state.gateTimer <= 0) {
+    spawnGate();
+    state.gateTimer = Math.max(0.85, 1.6 - state.elapsed * 0.01);
+  }
+  if (state.gemTimer <= 0) {
+    spawnGem();
+    state.gemTimer = 0.9 + Math.random() * 0.7;
+  }
+  if (state.blockerTimer <= 0) {
+    spawnBlocker();
+    state.blockerTimer = Math.max(1.6, 3.4 - state.elapsed * 0.016);
+  }
+
+  if (state.flash > 0) {
+    state.flash = Math.max(0, state.flash - dt * 1.8);
+    ui.flash.style.opacity = String(state.flash);
+  }
+}
+
+function ambient(dt) {
+  updateStars(dt, 6);
+  ship.rotation.z = Math.sin(performance.now() * 0.0014) * 0.08;
+  ship.position.y = Math.sin(performance.now() * 0.0018) * 0.12;
+  if (state.flash > 0) {
+    state.flash = Math.max(0, state.flash - dt * 1.8);
+    ui.flash.style.opacity = String(state.flash);
+  }
+  updateParticles(dt);
+  updateCamera(dt);
+}
+
+let lastFrame = performance.now();
+let rafSeen = false;
+
+function tick(now) {
+  try {
+    const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+    lastFrame = now;
+    if (state.mode === 'playing') update(dt);
+    else ambient(dt);
+    renderer.render(scene, camera);
+  } catch (error) {
+    window.__gateRushError = String(error && error.stack ? error.stack : error);
+  }
+}
+
+function frame(now) {
+  rafSeen = true;
+  tick(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Fallback for environments that throttle rAF. Real browsers use rAF only.
+setInterval(() => {
+  if (!rafSeen) tick(performance.now());
+}, 16);
+
+function toggleSound() {
+  state.muted = !state.muted;
+  ui.sound.textContent = state.muted ? 'SND OFF' : 'SND ON';
+  if (!state.muted) {
+    ensureAudio();
+    beep(660, 0.06, 'square', 0.03);
+  }
+}
+
+ui.play.addEventListener('click', startGame);
+ui.again.addEventListener('click', startGame);
+ui.resume.addEventListener('click', togglePause);
+ui.sound.addEventListener('click', toggleSound);
+
+window.addEventListener('keydown', (event) => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
+  keys.add(event.code);
+  if (event.code === 'KeyM') toggleSound();
+  if (event.code === 'KeyP') togglePause();
+  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'menu') startGame();
+  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') startGame();
+  if (event.code === 'KeyR' && state.mode !== 'menu') startGame();
+});
+window.addEventListener('keyup', (event) => keys.delete(event.code));
+window.addEventListener('blur', () => {
+  keys.clear();
+  if (state.mode === 'playing') togglePause();
+});
+
+function setPointer(event) {
+  pointer.active = true;
+  pointer.x = ((event.clientX / window.innerWidth) - 0.5) * 10.4;
+  pointer.y = (0.5 - (event.clientY / window.innerHeight)) * 6.0;
+}
+canvas.addEventListener('pointermove', (event) => {
+  if (state.mode === 'playing') setPointer(event);
+});
+canvas.addEventListener('pointerdown', (event) => {
+  if (state.mode !== 'playing') return;
+  setPointer(event);
+  if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+});
+
+window.addEventListener('resize', () => {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+updateHUD();
+
+// Small debug hook for browser QA.
+window.__gateRush = { state, objects, ship, tick };

@@ -1,0 +1,45 @@
+# Gate Rush
+
+A fast, simple Three.js browser arcade game. Steer a ship through neon gates, chain combos, grab crystals, dodge blockers.
+
+**Live:** https://nathanoyewole.github.io/gate-rush/
+
+## Run
+
+```bash
+cd /data/workspace/gate-rush
+/data/home/.bun/bin/bun install
+/data/home/.bun/bin/bun run dev
+```
+
+Open the URL Vite prints. Default: `http://localhost:5173`.
+
+Build static site into `docs/` for GitHub Pages:
+
+```bash
+/data/home/.bun/bin/bun run build
+```
+
+GitHub Pages serves `docs/` on `main` at `https://nathanoyewole.github.io/gate-rush/`.
+
+## Controls
+
+- Mouse / touch / drag: steer
+- WASD / arrows: steer
+- P: pause
+- M: sound
+- Enter / Space / R: start or restart
+
+## Game loop
+
+- Pass through gates to score.
+- Tighter passes pay more.
+- Every 5 combo steps raises the multiplier, max x8.
+- Crystals add score and combo.
+- Blockers and missed gates remove a shield.
+- Three shields; then game over.
+- Speed increases with time and score.
+
+## Design
+
+See `DESIGN.md`. Dark arcade identity, solid panels, no gradients, delta-time loop, object pools, capped pixel ratio.
