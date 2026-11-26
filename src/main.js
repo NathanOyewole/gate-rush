@@ -15,6 +15,9 @@ const ui = {
   finalBest: document.querySelector('#final-best'),
   resultLabel: document.querySelector('#result-label'),
   play: document.querySelector('#play'),
+  dailyPlay: document.querySelector('#daily-play'),
+  dailyInfo: document.querySelector('#daily-info'),
+  modeBadge: document.querySelector('#mode-badge'),
   again: document.querySelector('#again'),
   resume: document.querySelector('#resume'),
   sound: document.querySelector('#sound'),
@@ -26,6 +29,9 @@ const ui = {
   boardEmpty: document.querySelector('#board-empty'),
   boardTable: document.querySelector('#board-table'),
   boardBody: document.querySelector('#board-body'),
+  boardDate: document.querySelector('#board-date'),
+  tabDaily: document.querySelector('#tab-daily'),
+  tabAll: document.querySelector('#tab-all'),
   savePanel: document.querySelector('#save-panel'),
   saveName: document.querySelector('#player-name'),
   saveButton: document.querySelector('#save-button'),
@@ -59,6 +65,12 @@ const state = {
   lastGateX: null,
   scoreSaved: false,
   lastEntryId: null,
+  qaManual: false,
+  runMode: 'classic',
+  dailyDate: new Date().toISOString().slice(0, 10),
+  dailySeed: 0,
+  seed: 0,
+  boardTab: 'daily',
 };
 
 const pointer = { active: false, x: 0, y: 0 };
@@ -66,9 +78,51 @@ const keys = new Set();
 let audioCtx = null;
 
 const LEADERBOARD_KEY = 'gate-rush-leaderboard-v1';
+const DAILY_KEY_PREFIX = 'gate-rush-daily-v1-';
 const LEADERBOARD_IMPORT_KEY = 'gate-rush-leaderboard-imported-v1';
 const LAST_TAG_KEY = 'gate-rush-last-tag';
 const LEADERBOARD_LIMIT = 10;
+
+let rng = () => Math.random();
+
+function seedFromString(text) {
+  let hash = 1779033703 ^ text.length;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 3432918353);
+    hash = (hash << 13) | (hash >>> 19);
+  }
+  hash = Math.imul(hash ^ (hash >>> 16), 2246822507);
+  hash = Math.imul(hash ^ (hash >>> 13), 3266489909);
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
+function mulberry32(seed) {
+  let value = seed >>> 0;
+  return () => {
+    value = (value + 0x6D2B79F5) | 0;
+    let t = Math.imul(value ^ (value >>> 15), 1 | value);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function courseRandom() {
+  return rng();
+}
+
+function randomSeed() {
+  return (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+}
+
+function seedCode(seed = state.seed) {
+  return (seed >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 6);
+}
+
+function dailyKey(date = state.dailyDate) {
+  return `${DAILY_KEY_PREFIX}${date}`;
+}
+
+state.dailySeed = seedFromString(state.dailyDate);
 
 function safeBest() {
   try {
@@ -86,9 +140,9 @@ function saveBest(value) {
   }
 }
 
-function loadLeaderboard() {
+function loadLeaderboard(key = LEADERBOARD_KEY) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '[]');
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
     if (!Array.isArray(parsed)) return [];
     return parsed
       .map((entry) => ({
@@ -98,6 +152,7 @@ function loadLeaderboard() {
         combo: Math.max(0, Math.round(Number(entry.combo) || 0)),
         date: String(entry.date || ''),
         imported: Boolean(entry.imported),
+        mode: String(entry.mode || (key.startsWith(DAILY_KEY_PREFIX) ? 'daily' : 'classic')),
       }))
       .sort((a, b) => b.score - a.score || String(a.date).localeCompare(String(b.date)))
       .slice(0, LEADERBOARD_LIMIT);
@@ -106,9 +161,9 @@ function loadLeaderboard() {
   }
 }
 
-function saveLeaderboard(entries) {
+function saveLeaderboard(entries, key = LEADERBOARD_KEY) {
   try {
-    localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(entries.slice(0, LEADERBOARD_LIMIT)));
+    localStorage.setItem(key, JSON.stringify(entries.slice(0, LEADERBOARD_LIMIT)));
   } catch {
     /* storage unavailable */
   }
@@ -123,14 +178,14 @@ function sanitizeTag(value) {
   return cleaned || 'YOU';
 }
 
-function qualifiedScore(score) {
+function qualifiedScore(score, key = LEADERBOARD_KEY) {
   const value = Math.round(Number(score) || 0);
   if (value <= 0) return false;
-  const board = loadLeaderboard();
+  const board = loadLeaderboard(key);
   return board.length < LEADERBOARD_LIMIT || value > board[board.length - 1].score;
 }
 
-function addLeaderboardEntry(name, score, combo) {
+function addLeaderboardEntry(name, score, combo, key = LEADERBOARD_KEY) {
   const entry = {
     id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: sanitizeTag(name),
@@ -138,11 +193,12 @@ function addLeaderboardEntry(name, score, combo) {
     combo: Math.max(0, Math.round(Number(combo) || 0)),
     date: new Date().toISOString(),
     imported: false,
+    mode: key.startsWith(DAILY_KEY_PREFIX) ? 'daily' : 'classic',
   };
-  const entries = [...loadLeaderboard(), entry]
+  const entries = [...loadLeaderboard(key), entry]
     .sort((a, b) => b.score - a.score || a.date.localeCompare(b.date))
     .slice(0, LEADERBOARD_LIMIT);
-  saveLeaderboard(entries);
+  saveLeaderboard(entries, key);
   try {
     localStorage.setItem(LAST_TAG_KEY, entry.name);
   } catch {
@@ -170,8 +226,17 @@ function importLegacyBest() {
   }
 }
 
+function currentBoardKey() {
+  return state.boardTab === 'daily' ? dailyKey() : LEADERBOARD_KEY;
+}
+
 function renderLeaderboard() {
-  const entries = loadLeaderboard();
+  const entries = loadLeaderboard(currentBoardKey());
+  ui.tabDaily.classList.toggle('active', state.boardTab === 'daily');
+  ui.tabAll.classList.toggle('active', state.boardTab === 'all');
+  ui.boardDate.textContent = state.boardTab === 'daily'
+    ? `${state.dailyDate} · seed ${seedCode(state.dailySeed)} · same course for everyone`
+    : 'Classic runs · random courses';
   setOverlay(ui.boardEmpty, entries.length === 0);
   ui.boardTable.classList.toggle('hidden', entries.length === 0);
   ui.boardClear.disabled = entries.length === 0;
@@ -219,7 +284,8 @@ function renderLeaderboard() {
   }
 }
 
-function openLeaderboard() {
+function openLeaderboard(tab = state.boardTab) {
+  state.boardTab = tab;
   renderLeaderboard();
   setOverlay(ui.leaderboard, true);
 }
@@ -228,8 +294,15 @@ function closeLeaderboard() {
   setOverlay(ui.leaderboard, false);
 }
 
+function updateDailyInfo() {
+  ui.dailyInfo.textContent = `DAILY · ${state.dailyDate} · SEED ${seedCode(state.dailySeed)}`;
+}
+
 async function shareScore() {
-  const text = `I scored ${Math.round(state.score)} in Gate Rush. Can you beat it? ${window.location.href}`;
+  const mode = state.runMode === 'daily'
+    ? `daily ${state.dailyDate} seed ${seedCode(state.dailySeed)}`
+    : 'classic';
+  const text = `I scored ${Math.round(state.score)} in Gate Rush (${mode}). Can you beat it? ${window.location.href}`;
   try {
     await navigator.clipboard.writeText(text);
     ui.shareScore.textContent = 'COPIED';
@@ -241,19 +314,37 @@ async function shareScore() {
 
 function saveCurrentScore() {
   if (state.scoreSaved || state.score <= 0) return;
-  const entry = addLeaderboardEntry(ui.saveName.value, state.score, state.combo);
+  const keys = [];
+  if (qualifiedScore(state.score, LEADERBOARD_KEY)) keys.push(LEADERBOARD_KEY);
+  if (state.runMode === 'daily' && qualifiedScore(state.score, dailyKey())) keys.push(dailyKey());
+  if (!keys.length) return;
+
+  const name = sanitizeTag(ui.saveName.value);
+  let allEntry = null;
+  let dailyEntry = null;
+  for (const key of keys) {
+    const entry = addLeaderboardEntry(name, state.score, state.combo, key);
+    if (key === LEADERBOARD_KEY) allEntry = entry;
+    else dailyEntry = entry;
+  }
   state.scoreSaved = true;
-  const rank = loadLeaderboard().findIndex((item) => item.id === entry.id) + 1;
+  const allRank = allEntry ? loadLeaderboard(LEADERBOARD_KEY).findIndex((item) => item.id === allEntry.id) + 1 : 0;
+  const dailyRank = dailyEntry ? loadLeaderboard(dailyKey()).findIndex((item) => item.id === dailyEntry.id) + 1 : 0;
+  state.lastEntryId = dailyEntry ? dailyEntry.id : allEntry.id;
   setOverlay(ui.savePanel, false);
   ui.resultLabel.textContent = 'score saved';
-  ui.saveStatus.textContent = `Saved as ${entry.name} · rank ${String(rank).padStart(2, '0')}`;
+  const parts = [`Saved as ${name}`];
+  if (dailyRank) parts.push(`daily ${String(dailyRank).padStart(2, '0')}`);
+  if (allRank) parts.push(`all-time ${String(allRank).padStart(2, '0')}`);
+  ui.saveStatus.textContent = parts.join(' · ');
   beep(760, 0.1, 'square', 0.035);
 }
 
 function clearLeaderboard() {
-  const ok = window.confirm ? window.confirm('Clear this browser\'s Gate Rush leaderboard?') : true;
+  const label = state.boardTab === 'daily' ? 'today\'s daily board' : 'the all-time board';
+  const ok = window.confirm ? window.confirm(`Clear this browser's ${label}?`) : true;
   if (!ok) return;
-  saveLeaderboard([]);
+  saveLeaderboard([], currentBoardKey());
   state.lastEntryId = null;
   renderLeaderboard();
 }
@@ -432,6 +523,8 @@ function updateHUD() {
   ui.score.textContent = String(Math.round(state.score)).padStart(6, '0');
   ui.combo.textContent = `x${multiplier()}`;
   ui.best.textContent = String(Math.round(state.best)).padStart(6, '0');
+  ui.modeBadge.textContent = state.runMode === 'daily' ? `DAILY ${seedCode(state.dailySeed)}` : 'CLASSIC';
+  ui.modeBadge.classList.toggle('daily', state.runMode === 'daily');
   for (let i = 0; i < ui.shields.length; i += 1) {
     ui.shields[i].classList.toggle('on', i < state.shield);
   }
@@ -450,9 +543,12 @@ function setOverlay(element, visible) {
   element.setAttribute('aria-hidden', String(!visible));
 }
 
-function startGame() {
+function startGame(mode = state.runMode) {
   ensureAudio();
   state.mode = 'playing';
+  state.runMode = mode === 'daily' ? 'daily' : 'classic';
+  state.seed = state.runMode === 'daily' ? state.dailySeed : randomSeed();
+  rng = mulberry32(state.seed);
   state.score = 0;
   state.combo = 0;
   state.shield = 3;
@@ -465,6 +561,7 @@ function startGame() {
   state.flash = 0;
   state.lastGateX = null;
   state.scoreSaved = false;
+  lastFrame = performance.now();
   ship.position.set(0, 0, 0);
   pointer.active = false;
   for (const item of objects) release(item);
@@ -501,8 +598,13 @@ function gameOver() {
   }
   ui.finalScore.textContent = String(Math.round(state.score));
   ui.finalBest.textContent = String(Math.round(state.best));
-  ui.resultLabel.textContent = isBest ? 'new personal best' : 'run complete';
-  const canSave = qualifiedScore(state.score) && !state.scoreSaved;
+  ui.resultLabel.textContent = state.runMode === 'daily'
+    ? (isBest ? 'daily personal best' : 'daily run complete')
+    : (isBest ? 'new personal best' : 'run complete');
+  const canSave = (
+    qualifiedScore(state.score, LEADERBOARD_KEY)
+    || (state.runMode === 'daily' && qualifiedScore(state.score, dailyKey()))
+  ) && !state.scoreSaved;
   setOverlay(ui.savePanel, canSave);
   if (canSave) {
     let lastTag = '';
@@ -580,11 +682,11 @@ function evaluate(item) {
 
 function spawnGate() {
   const item = acquire('gate');
-  let x = (Math.floor(Math.random() * 5) - 2) * 1.9;
-  if (x === state.lastGateX) x += Math.random() < 0.5 ? -1.1 : 1.1;
+  let x = (Math.floor(courseRandom() * 5) - 2) * 1.9;
+  if (x === state.lastGateX) x += courseRandom() < 0.5 ? -1.1 : 1.1;
   x = THREE.MathUtils.clamp(x, -4.6, 4.6);
   state.lastGateX = x;
-  const y = (Math.floor(Math.random() * 3) - 1) * 1.35;
+  const y = (Math.floor(courseRandom() * 3) - 1) * 1.35;
   item.mesh.position.set(x, y, -58);
   item.mesh.scale.setScalar(1);
 }
@@ -592,8 +694,8 @@ function spawnGate() {
 function spawnGem() {
   const item = acquire('gem');
   item.mesh.position.set(
-    (Math.random() - 0.5) * 9.2,
-    (Math.random() - 0.5) * 5.0,
+    (courseRandom() - 0.5) * 9.2,
+    (courseRandom() - 0.5) * 5.0,
     -58,
   );
 }
@@ -601,8 +703,8 @@ function spawnGem() {
 function spawnBlocker() {
   const item = acquire('blocker');
   item.mesh.position.set(
-    (Math.random() - 0.5) * 9.2,
-    (Math.random() - 0.5) * 5.0,
+    (courseRandom() - 0.5) * 9.2,
+    (courseRandom() - 0.5) * 5.0,
     -58,
   );
 }
@@ -719,7 +821,7 @@ function update(dt) {
   }
   if (state.gemTimer <= 0) {
     spawnGem();
-    state.gemTimer = 0.9 + Math.random() * 0.7;
+    state.gemTimer = 0.9 + courseRandom() * 0.7;
   }
   if (state.blockerTimer <= 0) {
     spawnBlocker();
@@ -761,14 +863,14 @@ function tick(now) {
 
 function frame(now) {
   rafSeen = true;
-  tick(now);
+  if (!state.qaManual) tick(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // Fallback for environments that throttle rAF. Real browsers use rAF only.
 setInterval(() => {
-  if (!rafSeen) tick(performance.now());
+  if (!rafSeen && !state.qaManual) tick(performance.now());
 }, 16);
 
 function toggleSound() {
@@ -780,12 +882,15 @@ function toggleSound() {
   }
 }
 
-ui.play.addEventListener('click', startGame);
-ui.again.addEventListener('click', startGame);
+ui.play.addEventListener('click', () => startGame('classic'));
+ui.dailyPlay.addEventListener('click', () => startGame('daily'));
+ui.again.addEventListener('click', () => startGame(state.runMode));
 ui.resume.addEventListener('click', togglePause);
 ui.sound.addEventListener('click', toggleSound);
-ui.boardOpen.addEventListener('click', openLeaderboard);
-ui.boardOpenOver.addEventListener('click', openLeaderboard);
+ui.boardOpen.addEventListener('click', () => openLeaderboard(state.runMode === 'daily' ? 'daily' : state.boardTab));
+ui.boardOpenOver.addEventListener('click', () => openLeaderboard(state.runMode === 'daily' ? 'daily' : state.boardTab));
+ui.tabDaily.addEventListener('click', () => openLeaderboard('daily'));
+ui.tabAll.addEventListener('click', () => openLeaderboard('all'));
 ui.boardClose.addEventListener('click', closeLeaderboard);
 ui.boardClear.addEventListener('click', clearLeaderboard);
 ui.saveButton.addEventListener('click', saveCurrentScore);
@@ -809,9 +914,9 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyM') toggleSound();
   if (event.code === 'KeyL' && state.mode !== 'playing') openLeaderboard();
   if (event.code === 'KeyP') togglePause();
-  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'menu') startGame();
-  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') startGame();
-  if (event.code === 'KeyR' && state.mode !== 'menu') startGame();
+  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'menu') startGame('classic');
+  if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') startGame(state.runMode);
+  if (event.code === 'KeyR' && state.mode !== 'menu') startGame(state.runMode);
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => {
@@ -841,9 +946,15 @@ window.addEventListener('resize', () => {
 });
 
 updateHUD();
+updateDailyInfo();
+
+function manualStep(dt = 1 / 60) {
+  update(Math.min(0.05, Math.max(0, dt)));
+}
 
 // Small debug hook for browser QA.
 window.__gateRush = {
-  state, objects, ship, tick, gameOver,
+  state, objects, ship, tick, gameOver, startGame, manualStep,
   loadLeaderboard, addLeaderboardEntry, saveLeaderboard, renderLeaderboard,
+  seedFromString, dailyKey, seedCode,
 };

@@ -7,8 +7,8 @@
     <meta name="description" content="Gate Rush — a fast neon browser arcade game." />
     <link rel="icon" href="/gate-rush/favicon.svg" type="image/svg+xml" />
     <title>Gate Rush</title>
-    <script type="module" crossorigin src="/gate-rush/assets/index-CaRHUJr3.js"></script>
-    <link rel="stylesheet" crossorigin href="/gate-rush/assets/index-LI2v5iZB.css">
+    <script type="module" crossorigin src="/gate-rush/assets/index-cxNqQDgc.js"></script>
+    <link rel="stylesheet" crossorigin href="/gate-rush/assets/index-VLFD4g78.css">
   </head>
   <body>
     <main id="app">
@@ -29,6 +29,7 @@
             <span class="label">best</span>
             <strong id="best">000000</strong>
           </div>
+          <span id="mode-badge" class="mode-badge">CLASSIC</span>
         </div>
         <div class="hud-right">
           <div class="shields" id="shields" aria-label="shields remaining">
@@ -43,7 +44,11 @@
           <p class="eyebrow">neon arcade / 01</p>
           <h1>GATE<br />RUSH</h1>
           <p class="tagline">Fly through the gates. Chain the combo. Don't get clipped.</p>
-          <button id="play" class="primary" type="button">PLAY</button>
+          <div class="mode-actions">
+            <button id="play" class="primary" type="button">CLASSIC</button>
+            <button id="daily-play" class="primary daily" type="button">DAILY RUN</button>
+          </div>
+          <p id="daily-info" class="daily-info">DAILY · — · SEED —</p>
           <button id="leaderboard-open" class="secondary" type="button">LEADERBOARD</button>
           <div class="controls">
             <span><b>mouse</b> steer</span>
@@ -91,6 +96,11 @@
         <div class="panel board-panel">
           <p class="eyebrow">local / top 10</p>
           <h2>LEADERBOARD</h2>
+          <div class="board-tabs" role="tablist">
+            <button id="tab-daily" class="tab active" type="button" role="tab">DAILY</button>
+            <button id="tab-all" class="tab" type="button" role="tab">ALL-TIME</button>
+          </div>
+          <div id="board-date" class="small"></div>
           <div id="board-empty" class="state">No scores saved yet. Finish a run to claim rank 01.</div>
           <div id="board-table" class="table-wrap hidden">
             <table>

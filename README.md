@@ -22,11 +22,20 @@ Build static site into `docs/` for GitHub Pages:
 
 GitHub Pages serves `docs/` on `main` at `https://nathanoyewole.github.io/gate-rush/`.
 
+## Daily Challenge
+
+- Daily runs use one deterministic seed per UTC day.
+- Same seed means same gate, crystal and blocker sequence for everyone that day.
+- Daily board is separate from the all-time board.
+- Board tabs: `DAILY` and `ALL-TIME`.
+- Share text includes the daily date and seed.
+- Previous best is still imported once into the all-time board.
+
 ## Leaderboard
 
 - Top 10 scores are saved in this browser via `localStorage`.
 - Open with the **LEADERBOARD** button on the menu, **BOARD** on game over, or `L`.
-- Qualifying runs can be saved with a tag up to 8 characters.
+- Qualifying runs can be saved with a tag up to 8 characters. Daily runs save to both daily and all-time boards when eligible.
 - The latest saved entry is highlighted.
 - Scores stay local. There is no global server or fake data.
 - **COPY SCORE** copies a shareable score line to the clipboard.

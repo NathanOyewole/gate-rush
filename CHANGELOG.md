@@ -1,5 +1,15 @@
 # Gate Rush — Changelog
 
+## 26 November 2026 — daily challenge
+
+- Added deterministic daily run seeded from the UTC date.
+- Added CLASSIC and DAILY RUN buttons; classic still uses random courses.
+- Added daily seed display and HUD mode badge.
+- Added separate daily board with DAILY / ALL-TIME tabs.
+- Added shared seed in score copy text.
+- Added fixed-step QA verification: same daily seed produces the same course; classic seeds differ.
+- Verified daily save writes to both daily and all-time boards when eligible.
+
 ## 26 November 2026 — leaderboard
 
 - Added local top-10 leaderboard saved in `localStorage`.
