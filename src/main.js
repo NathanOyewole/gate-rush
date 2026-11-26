@@ -18,6 +18,19 @@ const ui = {
   again: document.querySelector('#again'),
   resume: document.querySelector('#resume'),
   sound: document.querySelector('#sound'),
+  leaderboard: document.querySelector('#leaderboard'),
+  boardOpen: document.querySelector('#leaderboard-open'),
+  boardOpenOver: document.querySelector('#leaderboard-open-over'),
+  boardClose: document.querySelector('#board-close'),
+  boardClear: document.querySelector('#board-clear'),
+  boardEmpty: document.querySelector('#board-empty'),
+  boardTable: document.querySelector('#board-table'),
+  boardBody: document.querySelector('#board-body'),
+  savePanel: document.querySelector('#save-panel'),
+  saveName: document.querySelector('#player-name'),
+  saveButton: document.querySelector('#save-button'),
+  saveStatus: document.querySelector('#save-status'),
+  shareScore: document.querySelector('#share-score'),
 };
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -44,11 +57,18 @@ const state = {
   flash: 0,
   muted: false,
   lastGateX: null,
+  scoreSaved: false,
+  lastEntryId: null,
 };
 
 const pointer = { active: false, x: 0, y: 0 };
 const keys = new Set();
 let audioCtx = null;
+
+const LEADERBOARD_KEY = 'gate-rush-leaderboard-v1';
+const LEADERBOARD_IMPORT_KEY = 'gate-rush-leaderboard-imported-v1';
+const LAST_TAG_KEY = 'gate-rush-last-tag';
+const LEADERBOARD_LIMIT = 10;
 
 function safeBest() {
   try {
@@ -65,6 +85,180 @@ function saveBest(value) {
     /* storage unavailable */
   }
 }
+
+function loadLeaderboard() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((entry) => ({
+        id: String(entry.id || ''),
+        name: String(entry.name || 'YOU').slice(0, 8),
+        score: Math.max(0, Math.round(Number(entry.score) || 0)),
+        combo: Math.max(0, Math.round(Number(entry.combo) || 0)),
+        date: String(entry.date || ''),
+        imported: Boolean(entry.imported),
+      }))
+      .sort((a, b) => b.score - a.score || String(a.date).localeCompare(String(b.date)))
+      .slice(0, LEADERBOARD_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function saveLeaderboard(entries) {
+  try {
+    localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(entries.slice(0, LEADERBOARD_LIMIT)));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function sanitizeTag(value) {
+  const cleaned = String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 _-]/g, '')
+    .trim()
+    .slice(0, 8);
+  return cleaned || 'YOU';
+}
+
+function qualifiedScore(score) {
+  const value = Math.round(Number(score) || 0);
+  if (value <= 0) return false;
+  const board = loadLeaderboard();
+  return board.length < LEADERBOARD_LIMIT || value > board[board.length - 1].score;
+}
+
+function addLeaderboardEntry(name, score, combo) {
+  const entry = {
+    id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: sanitizeTag(name),
+    score: Math.round(Number(score) || 0),
+    combo: Math.max(0, Math.round(Number(combo) || 0)),
+    date: new Date().toISOString(),
+    imported: false,
+  };
+  const entries = [...loadLeaderboard(), entry]
+    .sort((a, b) => b.score - a.score || a.date.localeCompare(b.date))
+    .slice(0, LEADERBOARD_LIMIT);
+  saveLeaderboard(entries);
+  try {
+    localStorage.setItem(LAST_TAG_KEY, entry.name);
+  } catch {
+    /* storage unavailable */
+  }
+  state.lastEntryId = entry.id;
+  return entry;
+}
+
+function importLegacyBest() {
+  try {
+    if (localStorage.getItem(LEADERBOARD_IMPORT_KEY)) return;
+    localStorage.setItem(LEADERBOARD_IMPORT_KEY, 'true');
+    if (state.best <= 0 || loadLeaderboard().length > 0) return;
+    saveLeaderboard([{
+      id: 'legacy-best',
+      name: 'BEST',
+      score: Math.round(state.best),
+      combo: 0,
+      date: new Date().toISOString(),
+      imported: true,
+    }]);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function renderLeaderboard() {
+  const entries = loadLeaderboard();
+  setOverlay(ui.boardEmpty, entries.length === 0);
+  ui.boardTable.classList.toggle('hidden', entries.length === 0);
+  ui.boardClear.disabled = entries.length === 0;
+  ui.boardBody.replaceChildren();
+  for (let index = 0; index < LEADERBOARD_LIMIT; index += 1) {
+    const entry = entries[index];
+    const row = document.createElement('tr');
+    const rank = document.createElement('td');
+    rank.className = `rank ${index === 0 ? 'first' : index === 1 ? 'second' : index === 2 ? 'third' : ''}`.trim();
+    rank.textContent = String(index + 1).padStart(2, '0');
+    row.append(rank);
+
+    if (!entry) {
+      row.classList.add('empty');
+      for (const value of ['---', '------', '—', '—']) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.append(cell);
+      }
+      ui.boardBody.append(row);
+      continue;
+    }
+
+    if (entry.id === state.lastEntryId) row.classList.add('latest');
+    const nameCell = document.createElement('td');
+    nameCell.textContent = entry.name;
+    if (entry.id === state.lastEntryId) {
+      const latest = document.createElement('span');
+      latest.className = 'latest-tag';
+      latest.textContent = ' LATEST';
+      nameCell.append(latest);
+    }
+    const values = [
+      String(entry.score).padStart(6, '0'),
+      entry.combo > 0 ? `x${entry.combo}` : '—',
+      entry.imported ? 'imported' : new Date(entry.date).toISOString().slice(0, 10),
+    ];
+    row.append(nameCell);
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    ui.boardBody.append(row);
+  }
+}
+
+function openLeaderboard() {
+  renderLeaderboard();
+  setOverlay(ui.leaderboard, true);
+}
+
+function closeLeaderboard() {
+  setOverlay(ui.leaderboard, false);
+}
+
+async function shareScore() {
+  const text = `I scored ${Math.round(state.score)} in Gate Rush. Can you beat it? ${window.location.href}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    ui.shareScore.textContent = 'COPIED';
+  } catch {
+    ui.shareScore.textContent = 'COPY FAILED';
+  }
+  setTimeout(() => { ui.shareScore.textContent = 'COPY SCORE'; }, 1600);
+}
+
+function saveCurrentScore() {
+  if (state.scoreSaved || state.score <= 0) return;
+  const entry = addLeaderboardEntry(ui.saveName.value, state.score, state.combo);
+  state.scoreSaved = true;
+  const rank = loadLeaderboard().findIndex((item) => item.id === entry.id) + 1;
+  setOverlay(ui.savePanel, false);
+  ui.resultLabel.textContent = 'score saved';
+  ui.saveStatus.textContent = `Saved as ${entry.name} · rank ${String(rank).padStart(2, '0')}`;
+  beep(760, 0.1, 'square', 0.035);
+}
+
+function clearLeaderboard() {
+  const ok = window.confirm ? window.confirm('Clear this browser\'s Gate Rush leaderboard?') : true;
+  if (!ok) return;
+  saveLeaderboard([]);
+  state.lastEntryId = null;
+  renderLeaderboard();
+}
+
+importLegacyBest();
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -270,6 +464,7 @@ function startGame() {
   state.shake = 0;
   state.flash = 0;
   state.lastGateX = null;
+  state.scoreSaved = false;
   ship.position.set(0, 0, 0);
   pointer.active = false;
   for (const item of objects) release(item);
@@ -307,6 +502,17 @@ function gameOver() {
   ui.finalScore.textContent = String(Math.round(state.score));
   ui.finalBest.textContent = String(Math.round(state.best));
   ui.resultLabel.textContent = isBest ? 'new personal best' : 'run complete';
+  const canSave = qualifiedScore(state.score) && !state.scoreSaved;
+  setOverlay(ui.savePanel, canSave);
+  if (canSave) {
+    let lastTag = '';
+    try { lastTag = localStorage.getItem(LAST_TAG_KEY) || ''; } catch { /* storage unavailable */ }
+    ui.saveName.value = lastTag;
+    ui.saveStatus.textContent = 'Tag it or stay anonymous.';
+    setTimeout(() => ui.saveName.focus(), 60);
+  } else {
+    ui.saveStatus.textContent = 'Press R or Enter to restart';
+  }
   setOverlay(ui.gameover, true);
   flashScreen('magenta', 0.35);
   burst(ship.position.x, ship.position.y, 0, 'magenta', 26);
@@ -578,11 +784,30 @@ ui.play.addEventListener('click', startGame);
 ui.again.addEventListener('click', startGame);
 ui.resume.addEventListener('click', togglePause);
 ui.sound.addEventListener('click', toggleSound);
+ui.boardOpen.addEventListener('click', openLeaderboard);
+ui.boardOpenOver.addEventListener('click', openLeaderboard);
+ui.boardClose.addEventListener('click', closeLeaderboard);
+ui.boardClear.addEventListener('click', clearLeaderboard);
+ui.saveButton.addEventListener('click', saveCurrentScore);
+ui.shareScore.addEventListener('click', shareScore);
+ui.saveName.addEventListener('keydown', (event) => {
+  if (event.code === 'Enter') {
+    event.preventDefault();
+    saveCurrentScore();
+  }
+});
 
 window.addEventListener('keydown', (event) => {
+  const boardVisible = !ui.leaderboard.classList.contains('hidden');
+  if (boardVisible) {
+    if (event.code === 'Escape' || event.code === 'KeyL') closeLeaderboard();
+    return;
+  }
+  if (event.target instanceof HTMLInputElement) return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
   keys.add(event.code);
   if (event.code === 'KeyM') toggleSound();
+  if (event.code === 'KeyL' && state.mode !== 'playing') openLeaderboard();
   if (event.code === 'KeyP') togglePause();
   if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'menu') startGame();
   if ((event.code === 'Enter' || event.code === 'Space') && state.mode === 'over') startGame();
@@ -618,4 +843,7 @@ window.addEventListener('resize', () => {
 updateHUD();
 
 // Small debug hook for browser QA.
-window.__gateRush = { state, objects, ship, tick };
+window.__gateRush = {
+  state, objects, ship, tick, gameOver,
+  loadLeaderboard, addLeaderboardEntry, saveLeaderboard, renderLeaderboard,
+};

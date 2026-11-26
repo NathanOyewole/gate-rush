@@ -7,8 +7,8 @@
     <meta name="description" content="Gate Rush — a fast neon browser arcade game." />
     <link rel="icon" href="/gate-rush/favicon.svg" type="image/svg+xml" />
     <title>Gate Rush</title>
-    <script type="module" crossorigin src="/gate-rush/assets/index-NCshiTQB.js"></script>
-    <link rel="stylesheet" crossorigin href="/gate-rush/assets/index-DoMWx3ry.css">
+    <script type="module" crossorigin src="/gate-rush/assets/index-CaRHUJr3.js"></script>
+    <link rel="stylesheet" crossorigin href="/gate-rush/assets/index-LI2v5iZB.css">
   </head>
   <body>
     <main id="app">
@@ -44,11 +44,12 @@
           <h1>GATE<br />RUSH</h1>
           <p class="tagline">Fly through the gates. Chain the combo. Don't get clipped.</p>
           <button id="play" class="primary" type="button">PLAY</button>
+          <button id="leaderboard-open" class="secondary" type="button">LEADERBOARD</button>
           <div class="controls">
             <span><b>mouse</b> steer</span>
             <span><b>WASD / arrows</b> steer</span>
             <span><b>P</b> pause</span>
-            <span><b>M</b> mute</span>
+            <span><b>L</b> board</span>
           </div>
         </div>
       </section>
@@ -70,12 +71,42 @@
             <div><span class="label">score</span><strong id="final-score">0</strong></div>
             <div><span class="label">best</span><strong id="final-best">0</strong></div>
           </div>
+          <div id="save-panel" class="save-panel hidden">
+            <label class="label" for="player-name">save your tag</label>
+            <div class="save-row">
+              <input id="player-name" maxlength="8" placeholder="YOU" autocomplete="off" spellcheck="false" />
+              <button id="save-button" class="secondary" type="button">SAVE</button>
+            </div>
+          </div>
           <button id="again" class="primary" type="button">PLAY AGAIN</button>
-          <p class="small">Press R or Enter to restart</p>
+          <div class="over-actions">
+            <button id="share-score" class="secondary" type="button">COPY SCORE</button>
+            <button id="leaderboard-open-over" class="secondary" type="button">BOARD</button>
+          </div>
+          <p id="save-status" class="small">Press R or Enter to restart</p>
         </div>
       </section>
 
-      <p class="hint">move: mouse / touch / WASD &nbsp;·&nbsp; P pause &nbsp;·&nbsp; M sound</p>
+      <section id="leaderboard" class="overlay hidden" aria-hidden="true">
+        <div class="panel board-panel">
+          <p class="eyebrow">local / top 10</p>
+          <h2>LEADERBOARD</h2>
+          <div id="board-empty" class="state">No scores saved yet. Finish a run to claim rank 01.</div>
+          <div id="board-table" class="table-wrap hidden">
+            <table>
+              <thead><tr><th>#</th><th>tag</th><th>score</th><th>combo</th><th>date</th></tr></thead>
+              <tbody id="board-body"></tbody>
+            </table>
+          </div>
+          <div class="board-actions">
+            <button id="board-close" class="primary" type="button">BACK</button>
+            <button id="board-clear" class="secondary danger" type="button">CLEAR</button>
+          </div>
+          <p class="small">Saved in this browser only. No global server.</p>
+        </div>
+      </section>
+
+      <p class="hint">move: mouse / touch / WASD &nbsp;·&nbsp; P pause &nbsp;·&nbsp; L board &nbsp;·&nbsp; M sound</p>
     </main>
   </body>
 </html>

@@ -22,12 +22,22 @@ Build static site into `docs/` for GitHub Pages:
 
 GitHub Pages serves `docs/` on `main` at `https://nathanoyewole.github.io/gate-rush/`.
 
+## Leaderboard
+
+- Top 10 scores are saved in this browser via `localStorage`.
+- Open with the **LEADERBOARD** button on the menu, **BOARD** on game over, or `L`.
+- Qualifying runs can be saved with a tag up to 8 characters.
+- The latest saved entry is highlighted.
+- Scores stay local. There is no global server or fake data.
+- **COPY SCORE** copies a shareable score line to the clipboard.
+
 ## Controls
 
 - Mouse / touch / drag: steer
 - WASD / arrows: steer
 - P: pause
 - M: sound
+- L: leaderboard
 - Enter / Space / R: start or restart
 
 ## Game loop
